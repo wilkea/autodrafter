@@ -12,13 +12,16 @@ const S = {
   heroes: [], byIdx: new Map(), algorithms: [],
   side: "FP", algo: "mcts",
   state: null, selected: null, hints: [],
+  compare: null, comparing: false,
   query: "", showHints: true,
   tick: null, deadline: 0,
 };
 
 const SIDE_NAME = { FP: "First Pick", FB: "Second Pick" };
-const ALGO_LABEL = { greedy: "Greedy", alphabeta: "Alfa-beta", mcts: "MCTS" };
-const ALGO_TAG = { greedy: "GRD", alphabeta: "A-B", mcts: "MCTS" };
+// SCM = selecția după câștigul marginal. „Greedy" e tehnica, nu algoritmul;
+// restul interfeței și raportul folosesc SCM, deci eticheta e aceeași peste tot.
+const ALGO_LABEL = { greedy: "SCM", alphabeta: "Alfa-beta", mcts: "MCTS" };
+const ALGO_TAG = { greedy: "SCM", alphabeta: "A-B", mcts: "MCTS" };
 
 // algoritmul care joacă o parte, sau null dacă o joacă omul
 function sideAlgo(side) {
@@ -127,7 +130,10 @@ function wireDraftUI() {
   $("draftModal").onclick = (e) => { if (e.target === e.currentTarget) closeDraft(); };
   document.onkeydown = (e) => { if (e.key === "Escape") closeDraft(); };
   $("search").oninput = (e) => { S.query = e.target.value.toLowerCase(); renderGrid(); };
-  $("showHints").onchange = (e) => { S.showHints = e.target.checked; renderHints(); renderGrid(); };
+  $("showHints").onchange = (e) => {
+    S.showHints = e.target.checked;
+    renderHints(); renderCompare(); renderGrid();
+  };
   $("lock").onclick = lockIn;
   // "Top 1": joacă direct prima recomandare, fără să mai selectezi nimic
   $("top1").onclick = () => {
@@ -142,22 +148,120 @@ function wireDraftUI() {
 async function apply(st) {
   S.state = st;
   S.selected = null;
+  S.hints = [];
   renderAll();
-  if (!st.terminal && st.current?.is_human) await loadHints();
-  else { S.hints = []; renderHints(); }
+  renderHints();
+  // comparația ține de o stare anume: se reîncarcă la fiecare tură a omului
+  loadCompare();
   startClock();
   // la draftul instant, rezultatul e tot ce te interesează: îl arătăm direct
   if (st.mode === "instant" && st.terminal) openDraft();
 }
 
-async function loadHints() {
-  try {
-    const r = await api(`/api/suggest/${S.state.session}?top_k=6`);
-    S.hints = r.suggestions || [];
-    S.hintMeta = r;
-  } catch { S.hints = []; }
-  renderHints();
-  renderGrid();
+
+// ------------------------------------------------- compararea algoritmilor
+
+// Întreabă toți algoritmii ce ar juca în ACEEAȘI stare. Serverul le dă aceeași
+// funcție de evaluare (invarianta din CLAUDE.md), deci orice diferență între
+// coloane vine exclusiv din strategia de căutare, nu din evaluarea eroilor.
+//
+// Cererile pleacă în paralel și fiecare coloană se afișează imediat ce răspunde:
+// SCM în sub o milisecundă, alfa-beta în câteva sute, MCTS în câteva secunde.
+// Diferența de timp face parte din ce vrem să se vadă.
+function loadCompare() {
+  const st = S.state;
+  if (!st || st.terminal || !st.current?.is_human) {
+    S.compare = null;
+    renderCompare();
+    return;
+  }
+  const turn = st.current.index;
+  const algos = S.algorithms.length ? S.algorithms : ["greedy", "alphabeta", "mcts"];
+  S.compare = { turn, cols: algos.map((a) => ({ algo: a, pending: true, suggestions: [] })) };
+  renderCompare();
+
+  algos.forEach(async (a, i) => {
+    let col;
+    try {
+      const r = await api(`/api/suggest/${st.session}?algorithm=${a}&top_k=6`);
+      col = { algo: a, ...r };
+    } catch (e) {
+      col = { algo: a, error: e.message, suggestions: [] };
+    }
+    if (S.compare?.turn !== turn) return;   // tura s-a schimbat între timp
+    S.compare.cols[i] = col;
+    renderCompare();
+    // Butonul „Top 1", insignele din grilă și alegerea automată la expirarea
+    // timpului folosesc coloana algoritmului ales la pornirea draftului.
+    if (a === (st.algorithm || S.algo)) {
+      S.hints = col.suggestions || [];
+      renderGrid();
+      updateConfirm();
+    }
+  });
+}
+
+function renderCompare() {
+  const box = $("compare");
+  const c = S.compare;
+  if (!c || !S.showHints) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+
+  // un erou „comun” apare în recomandările tuturor coloanelor care au răspuns
+  const ok = c.cols.filter((x) => !x.pending && x.suggestions.length);
+  const shared = new Set(
+    ok.length ? ok[0].suggestions
+      .map((s) => s.hero)
+      .filter((h) => ok.every((col) => col.suggestions.some((s) => s.hero === h))) : []
+  );
+  const tops = ok.map((x) => x.suggestions[0]?.hero);
+  const sameTop = tops.length > 1 && tops.every((h) => h === tops[0]);
+
+  const cols = c.cols.map((col) => {
+    if (col.pending) {
+      return `<div class="cmp-col"><h4>${ALGO_LABEL[col.algo] || col.algo}</h4>
+        <div class="cmp-cost">se calculează…</div></div>`;
+    }
+    if (col.error) {
+      return `<div class="cmp-col"><h4>${ALGO_LABEL[col.algo] || col.algo}</h4>
+        <div class="cmp-cost">eroare: ${col.error}</div></div>`;
+    }
+    const rows = col.suggestions.map((s, i) => {
+      const hero = S.byIdx.get(s.hero);
+      const cls = `cmp-row${i === 0 ? " top1" : ""}${shared.has(s.hero) ? " shared" : ""}`;
+      return `<button class="${cls}" data-idx="${s.hero}" title="${s.detail || ""}">
+          <span class="rk">${i + 1}</span>
+          <img src="${hero.img}" alt="">
+          <span class="nm">${hero.name}</span>
+          <span class="vl">${(s.value * 100).toFixed(1)}%</span>
+        </button>`;
+    }).join("");
+    return `<div class="cmp-col">
+        <h4>${ALGO_LABEL[col.algo] || col.algo}</h4>
+        <div class="cmp-cost">${col.elapsed_ms ?? "?"} ms · ${(col.evals ?? 0).toLocaleString("ro")} evaluări</div>
+        ${rows}
+      </div>`;
+  }).join("");
+
+  const turn = S.state.current;
+  const ce = turn ? (turn.action === "ban" ? "BAN" : "PICK") : "";
+  const nota = c.cols.some((x) => x.pending)
+    ? `Toți algoritmii primesc exact aceeași funcție de evaluare, deci orice diferență dintre coloane vine din strategia de căutare, nu din felul în care apreciază eroii.`
+    : sameTop
+      ? `Toți algoritmii propun acum <b>același erou</b> pe primul loc. Aici anticiparea nu schimbă decizia.`
+      : `Algoritmii <b>nu sunt de acord</b> pe primul loc. Toți folosesc exact aceeași funcție de evaluare, deci diferența vine din cât de departe privesc înainte, nu din cum apreciază eroii.`;
+
+  box.innerHTML =
+    `<div class="compare-head">
+       <span>Ce ar juca fiecare algoritm acum — acțiunea ${(turn?.index ?? 0) + 1}, ${ce}</span>
+       <span>același evaluator</span>
+     </div>
+     <div class="compare-cols">${cols}</div>
+     <div class="compare-note">${nota}</div>`;
+
+  box.querySelectorAll(".cmp-row").forEach((el) => {
+    el.onclick = () => select(Number(el.dataset.idx));
+  });
 }
 
 async function lockIn() {
@@ -350,27 +454,11 @@ function renderSummary() {
        – <b>${SIDE_NAME.FB} ${Math.round((1 - p) * 100)}%</b></div>${rows}`;
 }
 
+// În timpul draftului recomandările se văd în tabelul comparativ, pe algoritmi;
+// zona asta rămâne pentru rezumatul de la final.
 function renderHints() {
-  const box = $("hints");
   if (S.state?.terminal) { renderSummary(); return; }
-  if (!S.showHints || !S.hints.length) { box.innerHTML = ""; return; }
-  const m = S.hintMeta || {};
-  const items = S.hints.map((h, i) => {
-    const hero = S.byIdx.get(h.hero);
-    return `<button class="hint" data-idx="${h.hero}">
-        <img src="${hero.img}" alt="">
-        <span><b>${i + 1}. ${hero.name}</b><small>${h.detail}</small></span>
-        <span class="val">${(h.value * 100).toFixed(1)}%</span>
-      </button>`;
-  }).join("");
-  box.innerHTML =
-    `<div class="hints-head">
-       <span>Recomandări pentru tine — <b>${m.algorithm || S.algo}</b></span>
-       <span>${m.elapsed_ms ?? "?"} ms · ${(m.evals ?? 0).toLocaleString("ro")} evaluări</span>
-     </div><div class="hint-list">${items}</div>`;
-  box.querySelectorAll(".hint").forEach((el) => {
-    el.onclick = () => select(Number(el.dataset.idx));
-  });
+  $("hints").innerHTML = "";
 }
 
 // Coloana din dreapta: o linie pe fiecare tură, cu tipul acțiunii și eroul ales.

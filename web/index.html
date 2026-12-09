@@ -28,7 +28,7 @@
     <div class="field">
       <label>Algoritmul adversarului</label>
       <div class="choice" id="algoChoice">
-        <button class="opt" data-algo="greedy"><strong>Greedy</strong><span>referință · ~0,2 ms</span></button>
+        <button class="opt" data-algo="greedy"><strong>SCM</strong><span>referință · ~0,2 ms</span></button>
         <button class="opt" data-algo="alphabeta"><strong>Alfa-beta</strong><span>adâncire iterativă · 0,5 s</span></button>
         <button class="opt selected" data-algo="mcts"><strong>MCTS</strong><span>800 iterații · ~0,5 s</span></button>
       </div>
@@ -42,13 +42,13 @@
         <div class="pair">
           <label class="pick-algo"><span>First Pick</span>
             <select id="algoFP">
-              <option value="greedy">Greedy</option>
+              <option value="greedy">SCM</option>
               <option value="alphabeta">Alfa-beta</option>
               <option value="mcts" selected>MCTS</option>
-            </select></label>
+            </select>   </label>
           <label class="pick-algo"><span>Second Pick</span>
             <select id="algoFB">
-              <option value="greedy">Greedy</option>
+              <option value="greedy">SCM</option>
               <option value="alphabeta">Alfa-beta</option>
               <option value="mcts" selected>MCTS</option>
             </select></label>
@@ -91,6 +91,7 @@
         <button id="lock" class="primary" disabled>Confirmă</button>
       </div>
       <section class="hints" id="hints"></section>
+      <section class="compare" id="compare" hidden></section>
       <button id="seeDraft" class="secondary see-draft">Vezi draftul</button>
     </section>
 

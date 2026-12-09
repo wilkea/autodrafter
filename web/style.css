@@ -247,6 +247,34 @@ button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
 .hint small{color:var(--faint);font-size:10px}
 .hint .val{color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums}
 
+/* Panoul de comparare: aceeași stare, același evaluator, trei algoritmi. */
+.compare{background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;padding:10px 12px;margin-top:8px}
+.compare-head{display:flex;justify-content:space-between;align-items:baseline;
+  margin-bottom:8px;font-size:12px;color:var(--dim)}
+.compare-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cmp-col{background:var(--panel-2);border:1px solid var(--line);
+  border-radius:8px;padding:8px}
+.cmp-col h4{margin:0 0 2px;font-size:12px;letter-spacing:.04em}
+.cmp-cost{font-size:10px;color:var(--faint);margin-bottom:6px;
+  font-variant-numeric:tabular-nums}
+.cmp-row{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:5px;
+  width:100%;background:none;border:1px solid transparent;text-align:left;
+  color:inherit;font:inherit;cursor:pointer}
+.cmp-row:hover{border-color:var(--gold)}
+.cmp-row .rk{font-size:10px;color:var(--faint);width:10px;flex:none;
+  font-variant-numeric:tabular-nums}
+.cmp-row img{width:34px;height:20px;object-fit:cover;border-radius:3px;flex:none}
+.cmp-row span.nm{font-size:11px;flex:1;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.cmp-row span.vl{font-size:11px;color:var(--gold);font-variant-numeric:tabular-nums}
+.cmp-row.top1{background:rgba(200,160,60,.12)}
+.cmp-row.shared span.nm{font-weight:700}
+.compare-note{margin-top:8px;font-size:11px;color:var(--dim);line-height:1.45}
+.compare-note b{color:var(--fg)}
+
+@media (max-width:980px){ .compare-cols{grid-template-columns:1fr} }
+
 @media (max-width:980px){
   .heroes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .layout{grid-template-columns:1fr}
